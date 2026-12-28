@@ -1,0 +1,68 @@
+name: Security and tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      APP_URL: http://localhost
+      APP_DEBUG: 'false'
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      DB_URL: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Install and audit root dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=low
+          node --input-type=module -e "import { version } from 'vite'; import { version as vueVersion } from 'vue'; console.log('Vite', version, 'Vue', vueVersion)"
+
+      - name: Install, audit and build frontend
+        working-directory: Clinica
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=low
+          npm run build
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_sqlite, zip
+          tools: composer:2
+          coverage: none
+
+      - name: Install and audit PHP dependencies
+        working-directory: Clinica
+        run: |
+          composer install --no-scripts --no-plugins --no-interaction --prefer-dist
+          composer audit --locked --format=summary
+
+      - name: Run isolated PHPUnit tests
+        working-directory: Clinica
+        run: php vendor/bin/phpunit
